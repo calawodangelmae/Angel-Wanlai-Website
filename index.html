@@ -1238,13 +1238,19 @@ function gridDrop(d){const [kind,id]=d.cont.dataset.dnd.split("|");const arr=kin
  const pos={},spans={},rsp={};els.forEach(el=>{const i=+el.dataset.di,s=itemSpan(d.cont,el);spans[i]=s;rsp[i]=+((/span (\d+)/.exec(el.style.gridRowEnd||"")||[0,1])[1]);pos[i]={r:Math.max(1,Math.round((el.getBoundingClientRect().top-cr.top)/RU)+1),c:cellOf(G,el,s).c}});
  snap();const src=d.from,occ=Object.keys(pos).map(Number).filter(i=>i!==src).map(i=>({...pos[i],s:spans[i],rs:rsp[i]||1}));
  const want={...d.cell};if(want.c+spans[src]-1>cols)want.c=Math.max(1,cols-spans[src]+1);pos[src]=gridFree(occ,want,spans[src],rsp[src]||1);
- for(const i of Object.keys(pos))arr[i].gpos={r:pos[i].r,c:pos[i].c};
+ for(const i of Object.keys(pos))arr[i].gpos={r:pos[i].r,c:pos[i].c};lastDrop={arr,item:arr[src]};
  closePop();saveDraft();render(true);msg("Moved. Click Publish when you’re ready.")}
 function placeTop(arr,rs){const o=arr.slice(1).filter(x=>x.gpos);if(!o.length)return;const top=o.reduce((a,x)=>x.gpos.r<a.gpos.r||(x.gpos.r===a.gpos.r&&x.gpos.c<a.gpos.c)?x:a);
  const sh=1+rs+1-top.gpos.r;o.forEach(x=>x.gpos.r=Math.max(1,x.gpos.r+sh));arr[0].gpos={r:1,c:top.gpos.c}}
 function settleNew(sig,guess){const [kind,id]=sig.split("|");const arr=kind==="b"?listFor(id):(findPath(id)||[]).slice(-1)[0]?.children;if(!arr||!arr.slice(1).some(x=>x.gpos))return;
  layoutGrids();const el=document.querySelector(`[data-dnd="${CSS.escape(sig)}"]>[data-di="0"]`);const rs=el?+((/span (\d+)/.exec(el.style.gridRowEnd||"")||[0,guess])[1]):guess;
- placeTop(arr,rs);saveDraft();render(true)}
+ const cont=el&&el.closest("[data-dnd]"),span=el?itemSpan(cont,el):8,slot=cont?findSlot(gridOcc(cont,el),span,rs):null;
+ if(slot)arr[0].gpos=slot;else placeTop(arr,rs);saveDraft();render(true)}
+function findSlot(occ,span,rs){if(!occ.length)return null;const hit=(r,c)=>occ.some(o=>r<o.r+o.rs&&r+rs>o.r&&c<o.c+o.s&&c+span>o.c);
+ const cols=[...new Set(occ.map(o=>o.c).concat([1]))].sort((a,b)=>a-b);
+ const bands=[];for(const o of [...occ].sort((a,b)=>a.r-b.r)){const b=bands.find(b=>o.r<b.end&&o.r+o.rs>b.start);if(b){b.end=Math.max(b.end,o.r+o.rs);b.start=Math.min(b.start,o.r)}else bands.push({start:o.r,end:o.r+o.rs})}
+ bands.sort((a,b)=>a.start-b.start);
+ for(const b of bands)for(const c of cols){if(c+span-1>24)continue;if(!hit(b.start,c))return {r:b.start,c}}return null}
 function compactGrid(g){const kids=[...g.children].filter(el=>el.dataset.di!==undefined);if(!kids.length)return;
  const cs=getComputedStyle(g),gr=g.getBoundingClientRect(),pl=parseFloat(cs.paddingLeft)||0,pt=parseFloat(cs.paddingTop)||0,colw=(g.clientWidth-pl-(parseFloat(cs.paddingRight)||0))/24;
  const it=kids.map(el=>{const s=itemSpan(g,el),rs=+((/span (\d+)/.exec(el.style.gridRowEnd||"")||[0,1])[1]),r=el.getBoundingClientRect();
@@ -1257,12 +1263,19 @@ function compactGrid(g){const kids=[...g.children].filter(el=>el.dataset.di!==un
 function layoutGrids(){document.querySelectorAll(".rounds.gridm").forEach(g=>{const cs=getComputedStyle(g),inner=g.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);g.style.setProperty("--gw",(inner/24)+"px");const kids=[...g.children];kids.forEach(el=>el.style.gridRowEnd="span 1");kids.forEach(el=>{const h=el.getBoundingClientRect().height;el.style.gridRowEnd="span "+Math.max(1,Math.ceil((h+28)/RU))});if(!editing)compactGrid(g)});if(editing)tightenGaps()}
 /* remove big empty space between rows of tiles (and above the first row) while editing */
 let tightening=false;
-function tightenGaps(){if(tightening||drag)return;let changed=false;const MAXGAP=4;
+let lastDrop=null;const BIGSKIP=6;
+function tightenGaps(){if(tightening||drag)return;let changed=false;DATA.gapStd=DATA.gapStd||{};
  document.querySelectorAll(".rounds.gridm[data-dnd]").forEach(g=>{const [kind,id]=g.dataset.dnd.split("|");const arr=kind==="b"?listFor(id):(findPath(id)||[]).slice(-1)[0]?.children;if(!arr)return;
   const it=[...g.children].filter(el=>el.dataset.di!==undefined&&arr[+el.dataset.di]&&arr[+el.dataset.di].gpos).map(el=>({x:arr[+el.dataset.di],r0:arr[+el.dataset.di].gpos.r,rs:+((/span (\d+)/.exec(el.style.gridRowEnd||"")||[0,1])[1])}));if(!it.length)return;
   const bands=[];for(const t of it.sort((a,b)=>a.r0-b.r0)){const b=bands.find(b=>t.r0<b.end&&t.r0+t.rs>b.start);if(b){b.items.push(t);b.end=Math.max(b.end,t.r0+t.rs);b.start=Math.min(b.start,t.r0)}else bands.push({start:t.r0,end:t.r0+t.rs,items:[t]})}
-  bands.sort((a,b)=>a.start-b.start);let prev=null;
-  for(const b of bands){const ns=prev===null?1:Math.min(b.start,prev+MAXGAP);const d=ns-b.start;if(d){b.items.forEach(t=>t.x.gpos.r+=d);changed=true}prev=b.end+d}});
+  bands.sort((a,b)=>a.start-b.start);const key=g.dataset.dnd;
+  /* the spacing you set with your last drag becomes the spacing for every row; a big drop is kept as an intentional skip */
+  if(lastDrop&&lastDrop.arr===arr){const it0=lastDrop.item,bi=bands.findIndex(b=>b.items.some(t=>t.x===it0));
+   if(bi>0){const gp=bands[bi].start-bands[bi-1].end;if(gp>BIGSKIP)it0.skip=true;else{delete it0.skip;DATA.gapStd[key]=Math.max(0,gp)}}else if(bi===0)delete it0.skip;lastDrop=null;changed=true}
+  let std=DATA.gapStd[key];if(std==null){const cnt={};bands.forEach((b,k)=>{if(k){const gp=b.start-bands[k-1].end;if(gp>=0&&gp<=BIGSKIP)cnt[gp]=(cnt[gp]||0)+1}});const ks=Object.keys(cnt).map(Number).sort((a,b)=>cnt[b]-cnt[a]||a-b);std=ks.length?ks[0]:1}
+  let prev=null,prevOrig=null;
+  for(const b of bands){const og=prevOrig===null?0:b.start-prevOrig,keep=prev!==null&&og>BIGSKIP&&b.items.some(t=>t.x.skip);
+   const ns=prev===null?1:keep?prev+og:prev+std;const d=ns-b.start;if(d){b.items.forEach(t=>t.x.gpos.r+=d);changed=true}prevOrig=b.end;prev=b.end+d}});
  if(changed){tightening=true;saveDraft();render(true);tightening=false}}
 let lgT;const layoutSoon=()=>{clearTimeout(lgT);lgT=setTimeout(layoutGrids,60)};
 document.addEventListener("load",e=>{if(e.target&&e.target.tagName==="IMG")layoutSoon()},true);
@@ -1343,7 +1356,7 @@ document.addEventListener("click",e=>{
  if(act==="logoimg0"){DATA.logo="";saveDraft();render(true);return}
  if(act==="taddt"||act==="badd"){const key=ba.dataset.key,L=listFor(key);if(!L)return;
   const nb=act==="taddt"?{kind:"text",title:"",text:"",media:[]}:key==="home"?{label:"",title:"",text:"",media:[],to:"english-hub",more:"See more →"}:BX("",""),atStart=ba.dataset.pos==="start";
-  nb.uid=newUid();L.unshift(nb);
+  nb.uid=newUid();if(act==="badd"){const ref=L.find(x=>x.kind!=="text");if(ref){if(ref.shape)nb.shape=ref.shape;if(ref.size)nb.size=ref.size}}L.unshift(nb);
   closePop();saveDraft();render(true);settleNew("b|"+key,21);const f=document.querySelector(`[data-e="B|${key}|0|title"]`);if(f){f.scrollIntoView({block:"center"});f.focus()}return}
  const art=ba.closest("[data-key]");if(!art)return;const key=art.dataset.key,i=+art.dataset.i,L=listFor(key);if(!L||!L[i])return;const b=L[i];b.media=validMedia(b.media);const j=+ba.dataset.j;
  const sig=`box|${key}|${i}`;
