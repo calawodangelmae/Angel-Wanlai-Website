@@ -1209,7 +1209,16 @@ function compactGrid(g){const kids=[...g.children].filter(el=>el.dataset.di!==un
  bands.sort((a,b)=>a.start-b.start);let top=1;
  for(const b of bands){
   for(const t of b.items){t.el.style.gridColumn=`${t.c} / span ${t.s}`;t.el.style.gridRowStart=top+(t.r0-b.start)}top+=b.end-b.start}}
-function layoutGrids(){document.querySelectorAll(".rounds.gridm").forEach(g=>{const cs=getComputedStyle(g),inner=g.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);g.style.setProperty("--gw",(inner/24)+"px");const kids=[...g.children];kids.forEach(el=>el.style.gridRowEnd="span 1");kids.forEach(el=>{const h=el.getBoundingClientRect().height;el.style.gridRowEnd="span "+Math.max(1,Math.ceil((h+28)/RU))});if(!editing)compactGrid(g)})}
+function layoutGrids(){document.querySelectorAll(".rounds.gridm").forEach(g=>{const cs=getComputedStyle(g),inner=g.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);g.style.setProperty("--gw",(inner/24)+"px");const kids=[...g.children];kids.forEach(el=>el.style.gridRowEnd="span 1");kids.forEach(el=>{const h=el.getBoundingClientRect().height;el.style.gridRowEnd="span "+Math.max(1,Math.ceil((h+28)/RU))});if(!editing)compactGrid(g)});if(editing)tightenGaps()}
+/* remove big empty space between rows of tiles (and above the first row) while editing */
+let tightening=false;
+function tightenGaps(){if(tightening||drag)return;let changed=false;const MAXGAP=4;
+ document.querySelectorAll(".rounds.gridm[data-dnd]").forEach(g=>{const [kind,id]=g.dataset.dnd.split("|");const arr=kind==="b"?listFor(id):(findPath(id)||[]).slice(-1)[0]?.children;if(!arr)return;
+  const it=[...g.children].filter(el=>el.dataset.di!==undefined&&arr[+el.dataset.di]&&arr[+el.dataset.di].gpos).map(el=>({x:arr[+el.dataset.di],r0:arr[+el.dataset.di].gpos.r,rs:+((/span (\d+)/.exec(el.style.gridRowEnd||"")||[0,1])[1])}));if(!it.length)return;
+  const bands=[];for(const t of it.sort((a,b)=>a.r0-b.r0)){const b=bands.find(b=>t.r0<b.end&&t.r0+t.rs>b.start);if(b){b.items.push(t);b.end=Math.max(b.end,t.r0+t.rs);b.start=Math.min(b.start,t.r0)}else bands.push({start:t.r0,end:t.r0+t.rs,items:[t]})}
+  bands.sort((a,b)=>a.start-b.start);let prev=null;
+  for(const b of bands){const ns=prev===null?1:Math.min(b.start,prev+MAXGAP);const d=ns-b.start;if(d){b.items.forEach(t=>t.x.gpos.r+=d);changed=true}prev=b.end+d}});
+ if(changed){tightening=true;saveDraft();render(true);tightening=false}}
 let lgT;const layoutSoon=()=>{clearTimeout(lgT);lgT=setTimeout(layoutGrids,60)};
 document.addEventListener("load",e=>{if(e.target&&e.target.tagName==="IMG")layoutSoon()},true);
 window.addEventListener("resize",layoutSoon);document.addEventListener("input",()=>{if(editing)layoutSoon()});
